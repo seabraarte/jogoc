@@ -1,0 +1,1687 @@
+const gameState = {
+  gold: 0,
+  goldPerSecond: 0,
+  lastTick: 0,
+  interacao: 0, // 1 = inimigo, 2 = moeda
+  fase: 1,
+  subfase: 1
+};
+
+class MainScene extends Phaser.Scene {
+  constructor() {
+    super('MainScene');
+  }
+  
+  preload() {
+	  this.load.image('cenario', 'assets/cenario1.jpg');
+	  this.load.image('moeda', 'assets/moeda.png');
+	  this.load.image('bau', 'assets/bau.png');
+	  this.load.image('bau_a', 'assets/bau_a.png');
+	  this.load.image('cabeca', 'assets/cabeca.png');
+	  
+	  this.load.image('item-armadura', 'assets/item-teste.png');
+	  this.load.image('item-anel', 'assets/item-teste.png');
+	  this.load.image('item-machado', 'assets/item-teste.png');
+	  this.load.image('item-capacete', 'assets/item-teste.png');
+	  
+	  this.load.image('marcadorSubfase', 'assets/marcadorSubfase.png');
+	  this.load.image('hexagono', 'assets/hexagono.png');	  
+	  this.load.image('hexagono_boss', 'assets/hexagono_boss.png');	  
+	  this.load.image('seta', 'assets/seta.png');	  
+	  
+	  this.load.image('btAtaque', 'assets/btAtaque.png');
+	  this.load.image('btOptions', 'assets/btOptions.png');
+	  this.load.image('particleDamage', 'assets/particleDamage.png');
+	  	  
+	  this.load.image('atributos', 'assets/atributos.png');
+	  this.load.image('atributo-forca', 'assets/item-teste.png');
+	  this.load.image('atributo-forcaManual', 'assets/item-teste.png');
+	  this.load.image('atributo-velocidade', 'assets/item-teste.png');
+	  this.load.image('atributo-destreza', 'assets/item-teste.png');
+	  this.load.image('atributo-vitalidade', 'assets/item-teste.png');
+	  this.load.image('atributo-defesa', 'assets/item-teste.png');
+	  
+	  this.load.spritesheet('moedas', 'assets/moedas.png', {
+		  frameWidth: 169,
+		  frameHeight: 218
+		});
+	  
+	  this.load.spritesheet('portal', 'assets/portal.png', {
+		  frameWidth: 200,
+		  frameHeight: 263
+		});
+
+	  this.load.spritesheet('legion', 'assets/legion_sprite.png', {
+		frameWidth: 180,
+		frameHeight: 180
+	  });
+
+	  this.load.spritesheet('estrela', 'assets/estrela_amarela.png', {
+		frameWidth: 87,
+		frameHeight: 90
+	  });
+	this.load.spritesheet('fumaca', 'assets/fumaca_sprite.png', {
+	  frameWidth: 250,
+	  frameHeight: 250
+	});
+  }
+
+   create() {
+	   // === VOLUMES ===
+	  this.volumeMusica = 70;
+	  this.volumeSFX = 70;
+	  
+	   this.carregarProgresso();
+	   this.debug = true;
+		this.createCenario();
+		this.createPortalIntro();
+		if(this.debug){
+			this.createPersonagem();
+			this.createAnimacoesGenericas();
+	  }
+  }
+  
+  createAnimacoesGenericas(){
+	  if (!this.anims.exists('fumaca_explosao')) {
+		  this.anims.create({
+			key: 'fumaca_explosao',
+			frames: this.anims.generateFrameNumbers('fumaca', {
+			  start: 0,
+			  end: 3
+			}),
+			frameRate: 12,
+			repeat: 0
+		  });
+		}
+  }
+  
+  createPortalIntro(){
+	  this.portal = this.add.sprite(140, 160, 'portal').setOrigin(0.5, 0.5);
+		this.tweens.add({
+		  targets: this.portal,
+		  angle: 360,
+		  duration: 1000,
+		  repeat: -1
+		});
+		if (!this.anims.exists('portal_entrada')) {
+		  this.anims.create({
+			key: 'portal_entrada',
+			frames: this.anims.generateFrameNumbers('portal', {
+			  start: 0,
+			  end: 5
+			}),
+			frameRate: 5,
+			repeat: 0
+		  });
+
+		  this.anims.create({
+			key: 'portal_loop',
+			frames: this.anims.generateFrameNumbers('portal', {
+			  frames: [4, 5]
+			}),
+			frameRate: 6,
+			repeat: -1
+		  });
+
+		  this.anims.create({
+			key: 'portal_saida',
+			frames: this.anims.generateFrameNumbers('portal', {
+			  start: 5,
+			  end: 0
+			}),
+			frameRate: 4,
+			repeat: 0
+		  });
+		}
+		this.ativarPortal(500); // fica 3s aberto
+
+  }
+  
+  ativarPortal(tempoPermanencia = 2000) {
+	  this.portal.play('portal_entrada');
+
+	  this.portal.once('animationcomplete-portal_entrada', () => {
+		  if(!this.debug){
+		    this.createPersonagem();
+			this.createAnimacoesGenericas();
+		  }
+		
+		this.portal.play('portal_loop');
+
+		this.time.delayedCall(tempoPermanencia, () => {
+		  this.portal.stop();
+		  this.portal.play('portal_saida');
+		   this.portal.once('animationcomplete-portal_saida', () => {
+			   this.portal.stop();
+			   this.portal.destroy();
+		   });
+		});
+	  });
+	}
+
+  
+  createCenario() {
+	  this.subfaseAtual = null;
+	  this.add.image(0, 0, 'cenario')
+	  .setOrigin(0, 0)
+	  .setDisplaySize(this.scale.width, this.scale.height);
+  }
+  
+	surgirDoPortal(player) {
+	  player.setScale(0.8, 0.05);
+	  player.setAlpha(0);
+
+	  this.tweens.add({
+		targets: player,
+		scaleX: 1,
+		scaleY: 1.2,
+		alpha: 1,
+		duration: 280,
+		ease: 'Expo.Out',
+		onComplete: () => {
+		  this.tweens.add({
+			targets: player,
+			scaleY: 1,
+			duration: 440,
+			ease: 'Quad.Out'
+		  });
+		}
+	  });
+	}
+	
+	imagePlayerSetFrame(frame){
+		this.imagePlayer.setFrame(frame);
+		this.sombraPersonagem.setFrame(frame);
+	}
+	
+	imagePlayerAnimPlay(animacao){
+		
+		this.imagePlayer.play(animacao);
+		this.sombraPersonagem.play(animacao);
+	}
+
+  createPersonagem(){
+	this.imagePlayer = this.add.sprite(0, /*850*/ 0, 'legion');
+	this.sombraPersonagem = this.add.sprite(0, 58, 'legion')
+	  .setTint(0x000000)
+	  .setAlpha(0.1)
+	  .setScale(1, 0.35)
+	  .setOrigin(0.5);
+	 
+	 this.sombraPersonagem.setFlipY(true);
+	this.player = this.add.container(50, /*850*/ 220, [this.sombraPersonagem, this.imagePlayer]);
+	
+	this.imagePlayer.setOrigin(0, 1); // canto inferior esquerdo
+	this.sombraPersonagem.setOrigin(0, 1); // canto inferior esquerdo
+	this.imagePlayerSetFrame(43);
+	
+	this.player.forca = 1;
+	this.player.forcaManual = 1;
+	this.player.velocidade = 1;
+	this.player.destreza = 1;
+	this.player.vitalidade = 1;
+	this.player.defesa = 1;
+	if (localStorage.getItem('saveGame')) {
+		  console.log('Save encontrado!');
+		   const data = localStorage.getItem('saveGame');
+		   const saveData = JSON.parse(data);
+			  
+		  if (saveData.player) {
+			  if(saveData.player.forca != 0){
+				this.player.forca = saveData.player.forca ?? this.player.forca;
+				this.player.forcaManual = saveData.player.forcaManual ?? this.player.forcaManual;
+				this.player.velocidade = saveData.player.velocidade ?? this.player.velocidade;
+				this.player.destreza = saveData.player.destreza ?? this.player.destreza;
+				this.player.vitalidade = saveData.player.vitalidade ?? this.player.vitalidade;
+				this.player.defesa = saveData.player.defesa ?? this.player.defesa;
+			  }
+		  }
+		} else {
+		  console.log('Nenhum save encontrado.');
+	}
+
+	this.surgirDoPortal(this.player);
+
+	this.anims.create({
+	  key: 'legion_idle',
+	  frames: this.anims.generateFrameNumbers('legion', {
+		frames: [0, 1]
+	  }),
+	  frameRate: 2,
+	  repeat: -1
+	});
+	this.anims.create({
+	  key: 'legion_jump_start',
+	  frames: this.anims.generateFrameNumbers('legion', { frames: [40, 41] }),
+	  frameRate: 12,
+	  repeat: 0
+	});
+	this.anims.create({
+	  key: 'legion_attack',
+	  frames: this.anims.generateFrameNumbers('legion', {
+		frames: [11, 12, 0]
+	  }),
+	  frameRate: 6,
+	  repeat: 0
+	});
+	this.anims.create({
+	  key: 'legion_comemora',
+	  frames: this.anims.generateFrameNumbers('legion', {
+		frames: [34, 35,34,34,35,34,34,35]
+	  }),
+	  frameRate: 6,
+	  repeat: 0
+	});
+	var duracaoQueda = 1600;
+	if(this.debug){
+		duracaoQueda = 200;
+	}
+	this.tweens.add({
+	  targets: this.player,
+	  y: 770,
+	  duration: duracaoQueda,
+	  ease: 'Expo.easeIn',
+	  onStart: () => {
+		this.imagePlayerSetFrame(44); // no ar descendo
+	  },
+	  onComplete: () => {
+		  //this.player.play('legion_idle');
+		  this.imagePlayerAnimPlay('legion_idle');
+		   this.time.delayedCall(150, () => {
+			
+			this.player.encontros = [2,51, 99];
+			//this.sorteiaEncontro();
+			this.personagemPronto();
+		   });
+	  }
+	});
+  }
+  
+  personagemPronto() {
+	  this.createUI();
+	this.createUpgradeSystem();
+	this.createProductionTimer();
+	this.criarTelaOptions()
+	this.criarTelaEquipamentos();
+	this.criarTelaAtributos();
+	this.criarIndicadorSubfases(gameState.fase, gameState.subfase);
+	  this.carregarSubfase();	  
+  }
+  
+  carregarSubfase() {
+	  const dados = FASES[gameState.fase][gameState.subfase];
+
+	  this.subfaseAtual = {
+		restantes: dados.totalInimigos,
+		inimigosPossiveis: dados.inimigosPossiveis
+	  };
+		
+	  this.spawnInimigoSubfase();
+	  this.atualizarMarcadorSubfase(gameState.fase, gameState.subfase);
+	}
+	
+	atualizarMarcadorSubfase(faseAtual, subfaseAtual) {
+	  const totalSubfases = Object.keys(FASES[faseAtual]).length;
+	  const esquerdaX = 80;
+	  const direitaX = this.scale.width - 80;
+	  const larguraTrilho = direitaX - esquerdaX;
+
+	  const progresso = (subfaseAtual - 1) / (totalSubfases - 1);
+	  const novoX = esquerdaX + progresso * larguraTrilho;
+
+	  this.tweens.add({
+		targets: this.marcadorSubfase,
+		x: novoX,
+		duration: 400,
+		ease: 'Sine.easeInOut'
+	  });
+	}
+
+  
+  passarSubfase(){
+	  const faseAtual = FASES[gameState.fase];
+	
+	  if (faseAtual[gameState.subfase + 1]) {
+		  //this.player.forca++;
+		  //console.log(this.player.forca);
+		gameState.subfase++;
+		console.log("passar fase para: " + gameState.subfase);
+		this.carregarSubfase();
+	  } else {
+		this.passarFase();
+	  }	  
+  }
+  
+  criarIndicadorSubfases(faseAtual, subfaseAtual) {
+	  if(this.containerIndicadorSubfase) this.containerIndicadorSubfase.destroy();
+	  const subfases = Object.keys(FASES[faseAtual]).map(n => parseInt(n));
+	  const totalSubfases = subfases.length;
+
+	  const topoY = 40;
+	  const esquerdaX = 80;
+	  const direitaX = this.scale.width - 80;
+	  const larguraTrilho = direitaX - esquerdaX;
+
+	  // trilho
+	  const trilho = this.add.rectangle(
+		esquerdaX,
+		topoY,
+		larguraTrilho,
+		10,
+		0x3a2a1a,
+		0.8
+	  ).setOrigin(0, 0.5);
+		
+		// hexágono inicial
+		const hexInicio = this.add.image(esquerdaX, topoY, 'hexagono');
+
+		// hexágono final
+		const dados = FASES[gameState.fase][subfases.length].boss;
+		
+		console.log("dados:");
+		console.log(dados);
+		const textureKeyFim = dados
+		  ? 'hexagono_boss'
+		  : 'hexagono';
+
+		const hexFim = this.add.image(direitaX, topoY, textureKeyFim)
+		
+		hexInicio.setScale(0.25);
+		hexFim.setScale(0.25);
+		
+		this.containerIndicadorSubfase = this.add.container(0, 0, [trilho, hexInicio, hexFim]);
+		
+	  // hexágonos intermediários
+	  subfases.forEach((sub, index) => {
+		if (index === 0 || index === totalSubfases - 1) return;
+
+		const progresso = index / (totalSubfases - 1);
+		const x = esquerdaX + progresso * larguraTrilho;
+		
+		const textureKey = sub.boss ? 'hexagono_boss' : 'hexagono';
+		
+		const hex = this.add.image(x, topoY, textureKey)
+		  .setScale(0.15)
+		  .setAlpha(0.6);
+		  
+		  this.containerIndicadorSubfase.add(hex);
+	  });
+
+	  // marcador de subfase atual
+	  const progressoAtual = (subfaseAtual - 1) / (totalSubfases - 1);
+	  const marcadorX = esquerdaX + progressoAtual * larguraTrilho;
+
+	  this.marcadorSubfase = this.add.image(
+		marcadorX,
+		topoY - 25,
+		'marcadorSubfase'
+	  );
+	  this.marcadorSubfase.setScale(0.5);
+	  this.containerIndicadorSubfase.add(this.marcadorSubfase);	 
+	 this.containerIndicadorSubfase.y = 40
+	}
+
+  
+	passarFase() {
+		// 1️⃣ Comemora fim da fase
+		this.comemorarFimFase();
+
+		// 2️⃣ Cria botão "Avançar" centralizado
+		const centerX = this.cameras.main.centerX;
+		const centerY = this.cameras.main.centerY;
+
+		// Container do botão
+		const btnAvancarContainer = this.add.container(centerX, centerY - 400);
+		this.containerIndicadorSubfase.destroy();
+
+		// Fundo do botão
+		const btnBg = this.add.rectangle(0, 0, 180, 50, 0x4a2e1f)
+			.setOrigin(0.5)
+			.setInteractive({ useHandCursor: true });
+
+		// Texto do botão
+		const btnText = this.add.text(0, 0, 'Avançar', {
+			fontFamily: 'Georgia, serif',
+			fontSize: '18px',
+			color: '#f5e6c8'
+		}).setOrigin(0.5);
+
+		btnAvancarContainer.add([btnBg, btnText]);
+
+		// Hover / toque
+		btnBg.on('pointerover', () => btnBg.setFillStyle(0x6b3f2a));
+		btnBg.on('pointerout', () => btnBg.setFillStyle(0x4a2e1f));
+
+		// 3️⃣ Clique: avança fase e remove botão
+		btnBg.on('pointerdown', () => {
+			// Incrementa fase e reseta subfase
+			gameState.fase++;
+			gameState.subfase = 1;
+
+			// Carrega a subfase
+			this.criarIndicadorSubfases(gameState.fase, gameState.subfase);
+			this.carregarSubfase();
+
+			// Remove botão da tela
+			btnAvancarContainer.destroy();
+		});
+	}
+
+  
+  comemorarFimFase(){
+	   this.imagePlayerAnimPlay('legion_comemora');
+	   console.log("sem mais fases!");
+  }
+  
+  spawnInimigoSubfase() {	  
+	  if (this.subfaseAtual.restantes <= 0) {
+		  this.passarSubfase();
+		  return;
+	  }
+
+	  const atributosInimigo = this.sortearTipo(this.subfaseAtual.inimigosPossiveis);
+		
+		//const tipo = atributosInimigo.tipo;
+		
+	  this.subfaseAtual.restantes--;
+
+	  //this.createInimigo(tipo);
+	  this.createInimigo(atributosInimigo);
+	}
+	
+	sortearTipo(lista) {
+	  const total = lista.reduce((s, i) => s + i.peso, 0);
+	  let r = Phaser.Math.Between(1, total);
+
+	  for (const item of lista) {
+		r -= item.peso;
+		if (r <= 0) return item;
+	  }
+	}
+
+  ativarIdleLegion(){
+	  this.imagePlayerAnimPlay('legion_idle');
+  }
+  
+	interromperAtaqueLegion() {
+		if (this.timerAtaqueLegion) {
+			this.timerAtaqueLegion.remove(false);
+			this.timerAtaqueLegion = null;
+		}
+
+		// garante estado visual correto
+		this.imagePlayerAnimPlay('legion_idle');
+		
+	}
+
+	ativarAtaqueLegion() {
+		if(gameState.interacao == 0) return;
+	  // ataque começa
+	  //this.player.play('legion_attack');
+	   this.imagePlayerAnimPlay('legion_attack');
+	  this.time.delayedCall(210, () => {
+		  if(this.enemy) {
+			if(this.enemy.hpBg) {
+				this.aplicarGolpe();
+			}
+		  }
+	  });
+
+	  // volta pro idle quando a animação termina
+	  this.imagePlayer.once('animationcomplete-legion_attack', () => {
+		
+		 this.imagePlayerAnimPlay('legion_idle');
+	  });
+
+	  // agenda o próximo ataque baseado na velocidade atual
+	  const tempoProximoAtaque = 1000 / this.player.velocidade;
+
+	  this.timerAtaqueLegion = this.time.delayedCall(
+		tempoProximoAtaque,
+		() => {
+			
+		  this.ativarAtaqueLegion();
+		}
+	  );
+	}
+	
+	aplicarGolpeManual(){
+		console.log("golpe manual");
+		
+			this.receberDano(1);
+	}
+  
+  aplicarGolpe(){
+	  this.receberDano(0);
+  }
+  
+  receberDano(modo) {
+	  var forcaAplicada = 
+	  (modo == 0 ? this.player.forca : this.player.forcaManual);
+	  
+	  this.enemy.vida -= forcaAplicada;
+	  this.atualizarBarraVida(this.enemy);
+	  this.mostrarParticleDano(this.enemy);
+	  const direcao = this.enemy.flipX ? 1 : -1; // empurra pra trás correto
+
+	  this.tweens.add({
+		targets: this.enemy,
+		x: this.enemy.x + (20 * direcao),
+		duration: 80,
+		ease: 'Quad.Out',
+		yoyo: true
+	  });
+	  
+	  this.verificarVidaInimigo();
+	}
+	
+	mostrarParticleDano(inimigo) {
+	  const particle = this.add.image(
+		inimigo.x,
+		inimigo.y - 40,
+		'particleDamage'
+	  );
+
+	  particle.setScale(0.8);
+
+	  this.tweens.add({
+	targets: particle,
+	  y: particle.y - 25,
+	  alpha: { from: 1, to: 0 },
+	  duration: 200,
+	  ease: 'Sine.Out'
+	  });
+	}
+
+  
+  verificarVidaInimigo(){
+	  if(this.enemy.vida <= 0){
+		this.enemy.hpBg.destroy();
+		this.enemy.hpText.destroy();
+		this.enemy.vida = 0;
+		this.eliminarInimigo();
+	  }	 
+  }
+  
+  eliminarInimigo(){
+	  this.interromperAtaqueLegion();
+		const x = this.enemy.x;
+		const y = this.enemy.y;
+		
+		this.spawnMoeda(x, y, this.enemy.vidaMax);
+		//this.ganharMoedasInimigo();
+		
+		// destrói inimigo imediatamente
+		this.enemy.destroy();
+		this.enemy = null;
+		
+		this.spawnFumaca(x, y);
+		
+	 // this.ativarIdleLegion();
+	  //this.passarSubfase();
+  }
+  
+  spawnFumaca(x, y){
+  // cria fumaça na posição exata
+	const fumaca = this.add.sprite(x, y, 'fumaca');
+	// toca animação
+	fumaca.play('fumaca_explosao');
+	
+	var sombraFumaca = this.add.sprite(x, y+120, 'fumaca')
+	  .setTint(0x000000)
+	  .setAlpha(0.1)
+	  .setScale(1, 0.25)
+	  .setOrigin(0.5);
+	  
+	sombraFumaca.play('fumaca_explosao');
+	// quando terminar, destrói a fumaça
+	fumaca.once('animationcomplete-fumaca_explosao', () => {
+		this.determinarInteracao(0);
+		this.spawnInimigoSubfase();
+		fumaca.destroy();
+		sombraFumaca.destroy();
+	});
+  }
+  
+  spawnMoeda(x, yInicial, valorMoedas) {
+	  const moeda = this.add.sprite(x, yInicial, 'moedas', 0)
+		.setOrigin(0.5);
+		// moeda.setFrame(3);
+		//return;
+		moeda.setScale(0.2);
+	  // 1️⃣ pequena pausa → frame diagonal
+	  this.time.delayedCall(120, () => {
+		moeda.setFrame(1);
+
+		//tremida/cartoon enquanto está no ar		
+		this.tweens.add({
+		  targets: moeda,
+		  angle: { from: -20, to: 20 },
+		  duration: 0,
+		  yoyo: true,
+		  repeat: 3
+		});
+	  });
+	  
+	  var direcao = Phaser.Math.Between(x - 40, x + 40);
+		if(direcao < x){
+			moeda.setFlipX(true)
+		}
+	  // 2️⃣ queda até o chão
+	  this.tweens.add({
+		targets: moeda,
+		x: direcao,
+		y: 770 + (Phaser.Math.Between(-10, 30)),
+		ease: 'Quad.easeIn',
+		duration: 220,
+		onComplete: () => {
+		  moeda.setFrame(2);
+		  moeda.angle = 0;
+
+		  // espera 200ms antes de "ser sugada"
+		  this.time.delayedCall(500, () => {
+
+			// brilho rápido antes de ir
+			this.tweens.add({
+			  targets: moeda,
+			  scale: 1.2,
+			  duration: 80,
+			  yoyo: true
+			});
+
+			// movimento até o player
+			this.tweens.add({
+			  targets: moeda,
+			  x: this.player.x,
+			  y: this.player.y - 40,
+			  scale: 0.2,
+			  alpha: 0,
+			  ease: 'Quad.easeIn',
+			  duration: 350,
+			  onComplete: () => {
+				moeda.destroy();
+				// aqui você soma o ouro
+				// gameState.gold += X;
+				this.ganharMoedasInimigo(valorMoedas);
+			  }
+			});
+
+		  });
+		}
+
+	  });
+
+	  return moeda;
+	}
+
+  ganharMoedasInimigo(gold){
+	  gameState.gold += gold;
+  }
+  
+  determinarInteracao(tipo) {
+	  gameState.interacao = tipo;
+	  if(tipo == 0){
+		  //this.player.play('legion_idle');
+		   this.imagePlayerAnimPlay('legion_idle');
+	  }
+	  else if(tipo == 1){
+		  this.ativarAtaqueLegion();
+	  }
+	  else if(tipo == 51){
+		  this.ativarComemoraLegion();
+	  }
+  }
+  
+  ativarComemoraLegion(){
+	  
+	   //this.player.play('legion_comemora');
+	    this.imagePlayerAnimPlay('legion_comemora');
+	  //this.enemy.destroy();
+	  //this.enemy = null;
+	  this.coletarMoeda(this.enemy);
+		this.enemy = null;
+	   this.time.delayedCall(1500, () => {
+		this.determinarInteracao(0);
+	   });
+  }
+  
+  coletarMoeda(moeda) {
+	  this.tweens.add({
+		targets: moeda,
+		y: moeda.y - 40,
+		scale: 1.3,
+		alpha: 0,
+		duration: 300,
+		ease: 'Back.Out',
+		onComplete: () => {
+		  moeda.destroy();
+		}
+	  });
+	}
+
+  
+  createMoeda(){ //não usar
+	  
+  }
+  
+  createInimigo(atributosInimigo){
+	  const tipo = atributosInimigo.tipo;
+	  if(tipo == 1) {
+		  this.imageEnemy = this.add.sprite(0, 0, 'estrela');
+		  
+			this.sombraEnemy = this.add.sprite(0, 120, 'estrela')
+			  .setTint(0x000000)
+			  .setAlpha(0.1)
+			  .setScale(1, 0.25)
+			  .setOrigin(0.5);
+		  
+		  this.sombraEnemy.setFlipY(true);
+			this.sombraEnemy.setFlipX(true);
+		  
+		  this.enemy = this.add.container(this.scale.width + 100, 650, [this.sombraEnemy, this.imageEnemy]);
+		  this.enemy.vidaMax = 
+		  this.enemy.vida = 3 + gameState.fase;
+		  
+			
+		  if (!this.anims.exists('estrela_spin')) {
+			  this.anims.create({
+				key: 'estrela_spin',
+				frames: this.anims.generateFrameNumbers('estrela', {
+				  frames: [0, 1]
+				}),
+				frameRate: 4,
+				repeat: -1
+			  });
+			}
+			this.imageEnemy.setFlipX(true);
+	  }
+	  if(tipo == 2) {
+		  this.imageEnemy = this.add.image(0, 0, 'cabeca');
+		  this.sombraEnemy = this.add.sprite(0, 120, 'cabeca')
+			  .setTint(0x000000)
+			  .setAlpha(0.1)
+			  .setScale(1, 0.25)
+			  .setOrigin(0.5);
+			 this.enemy = this.add.container(this.scale.width + 100, 650, [this.sombraEnemy, this.imageEnemy]);
+		  this.enemy.vidaMax = 
+		  this.enemy.vida = 2 + gameState.fase;
+		  this.imageEnemy.setFlipX(true);
+		  this.sombraEnemy.setFlipY(true);
+	      this.sombraEnemy.setFlipX(true);
+	  }
+	  if(tipo == 51) {
+		  this.enemy = this.add.image(this.scale.width + 100, 650, 'moeda');
+		   this.enemy.vida = gameState.fase * 3;
+	  }
+	  //console.log(this.enemy.vida);
+	  
+		this.enemy.tipo = tipo;
+			
+		this.tweens.add({
+			  targets: this.enemy,
+			  x: 400,
+			  duration: 500,
+			  ease: 'Back.Out',
+			  onComplete: () => {
+				// segundo tween — volta para o destino
+				this.tweens.add({
+				  targets: this.enemy,
+				  x: 420,
+				  duration: 200,
+				  ease: 'Power2.Out',
+				  onComplete: () => {
+					  if(tipo <= 50){
+						  this.criarBarraVida(this.enemy);
+						  if(atributosInimigo.armadura){
+							  this.criarBarraArmadura(this.enemy);
+						  }
+						  if(tipo == 1)
+							this.imageEnemy.play('estrela_spin');
+						this.determinarInteracao(1);
+					  }
+					  else {
+						this.determinarInteracao(51);  
+					  }
+				  }
+				});
+			  }
+			});
+		
+  }
+  
+  criarBarraArmadura(inimigo) {
+	  console.log("tem armadura!");
+  }
+  
+  criarBarraVida(inimigo) {
+	  const largura = 60;
+	  const altura = 8;
+
+	  inimigo.hpBg = this.add.rectangle(
+		inimigo.x,
+		inimigo.y - (inimigo.height/2) - 60,
+		largura,
+		altura,
+		0x000000
+	  ).setOrigin(0.5);
+
+	  inimigo.hpBar = this.add.rectangle(
+		inimigo.x - largura / 2,
+		inimigo.y - (inimigo.height/2) - 60,
+		largura,
+		altura,
+		0xff3333
+	  ).setOrigin(0, 0.5);
+
+		inimigo.hpText = this.add.text(
+		  inimigo.x,
+		  inimigo.y - (inimigo.height/2) - 80,
+		  `${inimigo.vida}`,
+		  {
+			fontFamily: 'Georgia, Times, serif',
+			fontSize: '16px',
+			color: '#f5e6c8',
+			stroke: '#2b1b0e',
+			strokeThickness: 3,
+			shadow: {
+			  offsetX: 1,
+			  offsetY: 1,
+			  color: '#000000',
+			  blur: 2,
+			  stroke: false,
+			  fill: true
+			}
+		  }
+		).setOrigin(0.5);
+
+	}
+
+	atualizarBarraVida(inimigo) {
+	  const porcentagem = Phaser.Math.Clamp(
+		inimigo.vida / inimigo.vidaMax,
+		0,
+		1
+	  );
+
+	  inimigo.hpBar.width = 60 * porcentagem;
+	  inimigo.hpText.setText(`${Math.ceil(inimigo.vida)}`);
+	}
+
+
+ createUI() {
+	 
+	 this.volumeMusica = 100;
+	 
+	 this.moedaGold = this.add.image(45, 170, 'moeda');
+	 this.moedaGold.setScale(0.3);
+   this.goldText = this.add.text(80, 150, '', {
+	  fontFamily: 'Georgia, Times, serif',
+	  fontSize: '26px',
+	  align: 'rigth',
+	  color: '#ffd76a',
+		stroke: '#3b1f0b',
+		strokeThickness: 5,
+	  shadow: {
+		offsetX: 2,
+		offsetY: 2,
+		color: '#000000',
+		blur: 4,
+		fill: true
+	  }
+	});
+	
+	this.criarBotaoAtaque();
+	
+	this.bau = this.add.image(350, 870, 'bau');
+	this.bau.status = 0;
+	this.bau.setScale(0.5);
+	this.bau.setInteractive()
+    .on('pointerdown', () => {
+		this.ativarBau();
+	});
+	
+	this.atributos = this.add.image(200, 870, 'atributos');
+	this.atributos.status = 0;
+	this.atributos.setScale(0.35);
+	this.atributos.setInteractive()
+    .on('pointerdown', () => {
+		this.ativarAtributos();
+	});	
+	
+	this.btOptions = this.add.image(480, 870, 'btOptions');
+	this.btOptions.status = 0;
+	this.btOptions.setScale(0.60);
+	this.btOptions.setInteractive()
+    .on('pointerdown', () => {
+		this.ativarOptions();
+	});
+	
+  }
+  
+  criarTelaOptions() {
+	  this.telaOptions = this.add.container(100, 120);
+	  this.telaOptions.setVisible(false);
+
+	  // === FUNDO ===
+	  const bg = this.add.rectangle(0, 0, 360, 420, 0x15120c, 0.96)
+		.setOrigin(0);
+
+	  this.telaOptions.add(bg);
+
+	  // === TÍTULO ===
+	  const titulo = this.add.text(180, 20, 'Opções', {
+		fontFamily: 'Georgia, serif',
+		fontSize: '22px',
+		color: '#e6d5a3'
+	  }).setOrigin(0.5);
+
+	  this.telaOptions.add(titulo);
+
+	  const criarSlider = (label, y, valorInicial, onChange) => {
+		const texto = this.add.text(30, y, label, {
+		  fontFamily: 'Georgia, serif',
+		  fontSize: '14px',
+		  color: '#f5e6c8'
+		});
+
+		const barraFundo = this.add.rectangle(30, y + 28, 260, 10, 0x3b2f1c)
+		  .setOrigin(0);
+
+		const barraFill = this.add.rectangle(30, y + 28, 2.6 * valorInicial, 10, 0xc9b37e)
+		  .setOrigin(0);
+
+		const knob = this.add.circle(30 + 2.6 * valorInicial, y + 33, 6, 0xe6d5a3)
+		  .setInteractive({ draggable: true });
+
+		this.input.setDraggable(knob);
+
+		knob.on('drag', (pointer, dragX) => {
+		  const minX = 30;
+		  const maxX = 290;
+		  const x = Phaser.Math.Clamp(dragX, minX, maxX);
+
+		  knob.x = x;
+		  barraFill.width = x - minX;
+
+		  const valor = Math.round((barraFill.width / 260) * 100);
+		  onChange(valor);
+		});
+
+		this.telaOptions.add([texto, barraFundo, barraFill, knob]);
+	  };
+
+	  criarSlider('Música', 70, this.volumeMusica, (valor) => {
+		
+	  });
+
+	  criarSlider('SFX', 140, this.volumeSFX, (valor) => {
+		this.volumeSFX = valor;
+	  });
+
+	  // === BOTÃO REINICIAR PROGRESSO ===
+	  const btnBg = this.add.rectangle(180, 230, 260, 40, 0x4a2e1f)
+		.setInteractive({ useHandCursor: true });
+
+	  const btnTxt = this.add.text(180, 230, 'Reiniciar Progresso', {
+		fontFamily: 'Georgia, serif',
+		fontSize: '14px',
+		color: '#f5e6c8'
+	  }).setOrigin(0.5);
+
+	  btnBg.on('pointerdown', () => {
+		this.confirmarResetProgresso();
+	  });
+
+	  btnBg.on('pointerover', () => btnBg.setFillStyle(0x6b3f2a));
+	  btnBg.on('pointerout', () => btnBg.setFillStyle(0x4a2e1f));
+
+	  this.telaOptions.add([btnBg, btnTxt]);
+
+	  // === CRÉDITOS ===
+	  const creditos = this.add.text(180, 330,
+		'Créditos\nRenato Seabra | Daniel Pedrosa',
+		{
+		  fontFamily: 'Georgia, serif',
+		  fontSize: '12px',
+		  color: '#bfae7a',
+		  align: 'center'
+		}
+	  ).setOrigin(0.5);
+
+	  this.telaOptions.add(creditos);
+	}
+	
+	confirmarResetProgresso() {
+	  // Se já existe um modal, evita criar duplicado
+	  
+	  if (this.modalConfirmReset) {
+		  
+		this.modalConfirmReset.setVisible(true);
+		return;
+	  }
+
+	  // === CONTAINER DO MODAL ===
+	  this.modalConfirmReset = this.add.container(180, 220);
+
+	  // Fundo semi-transparente do modal
+	  const modalBg = this.add.rectangle(-180, -120, 360, 240, 0x1a1a1a, 0.95)
+		.setOrigin(0);
+
+	  // Texto de confirmação
+	  const texto = this.add.text(180 - 180, 30 - 120, 
+		'Tem certeza que deseja\nreiniciar o progresso?', 
+		{
+		  fontFamily: 'Georgia, serif',
+		  fontSize: '16px',
+		  color: '#f5e6c8',
+		  align: 'center'
+		}
+	  ).setOrigin(0.5);
+
+	  // Botão CONFIRMAR
+	  const btnConfirm = this.add.rectangle(90 - 180, 150 - 120, 100, 40, 0x4a2e1f)
+		.setInteractive({ useHandCursor: true });
+
+	  const txtConfirm = this.add.text(90 - 180, 150 - 120, 'Confirmar', {
+		fontFamily: 'Georgia, serif',
+		fontSize: '14px',
+		color: '#f5e6c8'
+	  }).setOrigin(0.5);
+
+	  btnConfirm.on('pointerdown', () => {
+		this.resetProgresso();
+		this.modalConfirmReset.setVisible(false);
+	  });
+
+	  btnConfirm.on('pointerover', () => btnConfirm.setFillStyle(0x6b3f2a));
+	  btnConfirm.on('pointerout', () => btnConfirm.setFillStyle(0x4a2e1f));
+
+	  // Botão CANCELAR
+	  const btnCancel = this.add.rectangle(270 - 180, 150 - 120, 100, 40, 0x4a2e1f)
+		.setInteractive({ useHandCursor: true });
+
+	  const txtCancel = this.add.text(270 - 180, 150 - 120, 'Cancelar', {
+		fontFamily: 'Georgia, serif',
+		fontSize: '14px',
+		color: '#f5e6c8'
+	  }).setOrigin(0.5);
+
+	  btnCancel.on('pointerdown', () => {
+		this.modalConfirmReset.setVisible(false);
+	  });
+
+	  btnCancel.on('pointerover', () => btnCancel.setFillStyle(0x6b3f2a));
+	  btnCancel.on('pointerout', () => btnCancel.setFillStyle(0x4a2e1f));
+
+	  // Adiciona todos ao container
+	  this.modalConfirmReset.add([modalBg, texto, btnConfirm, txtConfirm, btnCancel, txtCancel]);
+	}
+
+	resetProgresso() {
+	  console.log('Progresso reiniciado!');
+
+	  // Limpa localStorage
+	  localStorage.removeItem('saveGame');
+
+	  // Reseta variáveis internas
+	  gameState.gold = 0;
+	  gameState.fase = 1;
+	  gameState.subfase = 1;
+
+	  this.player.forca = 0;
+	  this.player.forcaManual = 0;
+	  this.player.velocidade = 0;
+	  this.player.destreza = 0;
+	  this.player.vitalidade = 0;
+	  this.player.defesa = 0;
+
+	  this.volumeMusica = 70;
+	  this.volumeSFX = 70;
+
+	  // Se tiver textos na tela que mostram valores, atualize
+	  if (this.textosAtributos) {
+		this.textosAtributos['Força'].setText(`Valor: ${this.player.forca}`);
+		this.textosAtributos['Velocidade'].setText(`Valor: ${this.player.velocidade}`);
+		// Adapte pros outros atributos que tiver
+	  }
+
+	  // Re-salvar estado inicial caso queira persistência imediata
+	  this.salvarProgresso();
+	  this.reiniciarJogo();
+	}
+
+	reiniciarJogo(){
+		//this.modalConfirmReset = null;
+		//this.modalConfirmReset.destroy();
+		this.ativarOptions();
+		//this.scene.restart();
+	}
+   
+  ativarOptions(){
+	 // this.botaoEquip.on('pointerdown', () => {
+	  this.toggleTelaOptions();
+	//	});
+	  if(this.btOptions.status == 0)
+		  this.abrirOptions();
+	  else
+		  this.fecharOptions();
+  }
+  
+    abrirOptions(){
+	  this.btOptions.status = 1;
+	  //this.atributos.setTexture("bau_a");
+  }
+  
+  fecharOptions(){
+	  this.btOptions.status = 0;
+	 // this.atributos.setTexture("bau");
+  }
+  
+  criarBotaoAtaque(){
+	  this.btAtaque = this.add.image(60, 880, 'btAtaque').setInteractive();
+	this.btAtaque.setScale(0.6);
+	this.btAtaque.setAngle(180);
+	this.btAtaque.setOrigin(0.5)
+	this.btAtaqueAtivo = true;
+	this.tempoRecargaAtaque = 1000; // 1s inicial
+	this.btAtaque.on('pointerdown', () => {
+	  if(this.enemy) {
+		  if(this.enemy.hpBg) {
+			  if (!this.btAtaqueAtivo) return;
+
+			  this.aplicarGolpeManual();
+			  this.iniciarRecargaAtaque();
+		  }
+	  }
+	});
+	
+	this.overlayRecarga = this.add.image(
+	  this.btAtaque.x,
+	  this.btAtaque.y,
+	  this.btAtaque.texture.key
+	);
+
+	this.overlayRecarga
+	  .setTint(0x000000)
+	  .setAlpha(1)
+	  .setScale(this.btAtaque.scaleX, this.btAtaque.scaleY)
+	  .setOrigin(0.5)
+	  .setVisible(false);
+	
+	this.overlayRecarga.setScale(0.6);
+	this.overlayRecarga.setAngle(180);
+	
+	this.containerBtAtaque = this.add.container(0,0, [this.btAtaque, this.overlayRecarga]);
+  }
+  
+	iniciarRecargaAtaque() {
+	  this.btAtaqueAtivo = false;
+
+	  this.btAtaque.setAlpha(0.4);
+
+	  this.overlayRecarga
+		.setVisible(true)
+		.setScale(this.btAtaque.scaleX, this.btAtaque.scaleY);
+
+	  this.tweens.add({
+		targets: this.overlayRecarga,
+		alpha: 0,
+		duration: this.tempoRecargaAtaque,
+		ease: 'Linear',
+		onComplete: () => {
+		  this.overlayRecarga.setVisible(false);
+		  this.overlayRecarga.setAlpha(1);
+		  this.btAtaque.setAlpha(1);
+		  this.btAtaqueAtivo = true;
+
+		  // feedback de prontidão
+		  this.tweens.add({
+			targets: this.btAtaque,
+			scale: this.btAtaque.scale * 1.48,
+			duration: 80,
+			yoyo: true
+		  });
+		}
+	  });
+	}
+
+
+  
+  ativarAtributos(){
+	   this.toggleTelaAtributos();
+	//	});
+	  if(this.atributos.status == 0)
+		  this.abrirAtributos();
+	  else
+		  this.fecharAtributos();
+  }
+  
+  ativarBau(){
+	 // this.botaoEquip.on('pointerdown', () => {
+	  this.toggleTelaEquipamentos();
+	//	});
+	  if(this.bau.status == 0)
+		  this.abrirBau();
+	  else
+		  this.fecharBau();
+  }
+  
+  abrirAtributos(){
+	  this.atributos.status = 1;
+	  //this.atributos.setTexture("bau_a");
+  }
+  
+  fecharAtributos(){
+	  this.atributos.status = 0;
+	 // this.atributos.setTexture("bau");
+  }
+  
+  criarTelaAtributos() {
+	  this.telaAtributos = this.add.container(100, 150);
+	  this.telaAtributos.setVisible(false);
+
+	  const bg = this.add.rectangle(0, 0, 320, 420, 0x1a1a1a, 0.95)
+		.setOrigin(0);
+
+	  this.telaAtributos.add(bg);
+
+	  this.textosAtributos = {}; // guarda referência pra atualizar depois
+
+	  ATRIBUTOS.forEach((atributo, index) => {
+		const y = 20 + index * 65;
+
+		const icon = this.add.image(20, y, atributo.key)
+		  .setOrigin(0)
+		  .setScale(0.5);
+
+		const nome = this.add.text(80, y, atributo.nome, {
+		  fontFamily: 'Georgia, serif',
+		  fontSize: '14px',
+		  color: '#f5e6c8'
+		});
+		
+		const chavePlayer = atributo.key.replace('atributo-', '');
+		const nivelAtual = this.player[chavePlayer];
+		
+
+		const nivel = this.add.text(
+		  80,
+		  y + 20,
+		  `Nível: ${this.formatGold(nivelAtual)}`,
+		  {
+			fontFamily: 'Georgia, serif',
+			fontSize: '15px',
+			color: '#a8d08d' // verde suave, fantasia-friendly
+		  }
+		);
+		
+		const custoCalculado = this.calcularCustoAtributo(atributo);
+		
+		const valor = this.add.text(
+			  80,
+			  y + 40,
+			  `Custo: ${this.formatGold(custoCalculado)}`,
+			  {
+				fontFamily: 'Georgia, serif',
+				fontSize: '15px',
+				color: '#c9b37e'
+			  }
+			);
+
+		this.textosAtributos[atributo.nome] = {
+			  nivel,
+			  custo: valor
+			};
+		
+		const seta = this.add.image(190, y, "seta")
+		  .setOrigin(0)
+		  .setScale(0.5); 
+		seta.setInteractive();
+		seta.on('pointerdown', () => {		  
+		  this.clicouUpgradeAtributos(atributo);
+		});
+		seta.setFlipY(true);
+		this.telaAtributos.add([icon, nome, nivel, valor, seta]);
+	  });
+	}
+	
+	clicouUpgradeAtributos(atributo) {
+		// 1️⃣ Descobre qual propriedade do player deve subir
+		const chavePlayer = atributo.key.replace('atributo-', '');
+		
+		// Segurança básica
+		if (!this.player.hasOwnProperty(chavePlayer)) {
+			console.warn('Atributo inválido:', chavePlayer);
+		return;
+		}
+
+		// 2️⃣ Calcula custo atual
+		const custo = this.calcularCustoAtributo(atributo);
+
+		// 3️⃣ Verifica ouro
+		if (gameState.gold < custo) {
+			console.log('Ouro insuficiente');
+		return;
+		}
+
+		// 4️⃣ Paga o custo
+		gameState.gold -= custo;
+
+		// 5️⃣ Sobe o atributo (1 ponto)
+		this.player[chavePlayer] += 1;
+
+		// 6️⃣ Recalcula custo atualizado
+		const novoCusto = this.calcularCustoAtributo(atributo);
+		
+		const novoNivel = this.player[chavePlayer];
+		this.textosAtributos[atributo.nome].nivel.setText(
+		  `Nível: ${novoNivel}`
+		);
+
+		// 7️⃣ Atualiza texto na tela
+		this.textosAtributos[atributo.nome].custo.setText(
+		  `Custo: ${this.formatGold(novoCusto)}`
+		);
+
+		console.log(`${atributo.nome} aumentado para`, this.player[chavePlayer]);
+	}
+	
+	calcularCustoAtributo(atributo) {
+	  const valorBase = atributo.getValor(this);
+
+	  const chavePlayer = atributo.key.replace('atributo-', '');
+	  let multiplicador = this.player[chavePlayer] || 1;
+
+	  const valorFinal = Math.floor(valorBase * Math.pow(1.15, multiplicador));
+
+	  return valorFinal;
+	}
+
+	
+	atualizarTelaAtributos() {
+	  ATRIBUTOS.forEach(attr => {
+		this.textosAtributos[attr.nome]
+		  .setText(`Valor: ${attr.getValor(this)}`);
+	  });
+	}
+  
+  abrirBau(){
+	  this.bau.status = 1;
+	  this.bau.setTexture("bau_a");
+  }
+  
+  fecharBau(){
+	  this.bau.status = 0;
+	  this.bau.setTexture("bau");
+  }
+  
+  criarTelaEquipamentos() {
+	  this.telaEquip = this.add.container(100, 150);
+	  this.telaEquip.setVisible(false);
+
+	  const bg = this.add.rectangle(0, 0, 320, 360, 0x1a1a1a, 0.95)
+		.setOrigin(0);
+
+	  this.telaEquip.add(bg);
+
+	  ITENS_EQUIPAMENTOS.forEach((item, index) => {
+		const y = 20 + index * 65;
+
+		const icon = this.add.image(20, y, item.key)
+		  .setOrigin(0)
+		  .setScale(0.5);
+
+		const nome = this.add.text(80, y, item.nome, {
+		  fontFamily: 'Georgia, serif',
+		  fontSize: '14px',
+		  color: '#f5e6c8'
+		});
+
+		const custo = this.add.text(80, y + 20, `Custo: ${item.custo}`, {
+		  fontSize: '12px',
+		  color: '#c9b37e'
+		});
+
+		this.telaEquip.add([icon, nome, custo]);
+	  });
+	}
+	
+	toggleTelaOptions() {
+	  if (this.telaOptions.visible) {
+		this.tweens.add({
+		  targets: this.telaOptions,
+		  alpha: 0,
+		  y: this.telaOptions.y - 10,
+		  duration: 150,
+		  ease: 'Quad.In',
+		  onComplete: () => {
+			this.telaOptions.setVisible(false);
+			this.telaOptions.alpha = 1;
+			this.telaOptions.y += 10;
+		  }
+		});
+	  } else {
+		  this.telaOptions.setDepth(1000);
+		this.telaOptions.setVisible(true);
+		this.telaOptions.alpha = 0;
+		this.telaOptions.y -= 10;
+
+		this.tweens.add({
+		  targets: this.telaOptions,
+		  alpha: 1,
+		  y: this.telaOptions.y + 10,
+		  duration: 180,
+		  ease: 'Quad.Out'
+		});
+	  }
+	}
+	
+	toggleTelaAtributos() {
+	  if (this.telaAtributos.visible) {
+		this.tweens.add({
+		  targets: this.telaAtributos,
+		  alpha: 0,
+		  y: this.telaAtributos.y - 10,
+		  duration: 150,
+		  ease: 'Quad.In',
+		  onComplete: () => {
+			this.telaAtributos.setVisible(false);
+			this.telaAtributos.alpha = 1;
+			this.telaAtributos.y += 10;
+		  }
+		});
+	  } else {
+		  this.telaAtributos.setDepth(1000);
+
+		this.telaAtributos.setVisible(true);
+		this.telaAtributos.alpha = 0;
+		this.telaAtributos.y -= 10;
+
+		this.tweens.add({
+		  targets: this.telaAtributos,
+		  alpha: 1,
+		  y: this.telaAtributos.y + 10,
+		  duration: 180,
+		  ease: 'Quad.Out'
+		});
+	  }
+	}
+	
+	toggleTelaEquipamentos() {
+	  if (this.telaEquip.visible) {
+		this.tweens.add({
+		  targets: this.telaEquip,
+		  alpha: 0,
+		  y: this.telaEquip.y - 10,
+		  duration: 150,
+		  ease: 'Quad.In',
+		  onComplete: () => {
+			this.telaEquip.setVisible(false);
+			this.telaEquip.alpha = 1;
+			this.telaEquip.y += 10;
+		  }
+		});
+	  } else {
+		  this.telaEquip.setDepth(1000);		  
+		this.telaEquip.setVisible(true);
+		this.telaEquip.alpha = 0;
+		this.telaEquip.y -= 10;
+
+		this.tweens.add({
+		  targets: this.telaEquip,
+		  alpha: 1,
+		  y: this.telaEquip.y + 10,
+		  duration: 180,
+		  ease: 'Quad.Out'
+		});
+	  }
+	}
+	
+	criarEntidadeComSombra(x, y, spriteKey, frame = 0) {
+	  const container = this.add.container(x, y);
+
+	  // sombra (fica atrás)
+	  const sombra = this.add.ellipse(0, 20, 60, 18, 0x000000, 0.35);
+
+	  // sprite
+	  const sprite = this.add.sprite(0, 0, spriteKey, frame);
+
+	  // ajusta sombra proporcional ao sprite
+	  sombra.scaleX = sprite.displayWidth / sprite.width;
+	  sombra.scaleY = 0.4;
+
+	  container.add([sombra, sprite]);
+
+	  // referências úteis
+	  container.sprite = sprite;
+	  container.sombra = sombra;
+
+	  return container;
+	}
+
+  createUpgradeSystem() {
+    this.upgradeButton = this.add.text(20, 120, 'Upgrade (+1/s)', {
+      backgroundColor: '#333',
+      padding: { x: 10, y: 5 }
+    })
+    .setInteractive()
+    .on('pointerdown', () => {
+      if (gameState.gold >= 10) {
+		  
+        gameState.gold -= 10;
+        gameState.goldPerSecond += 0.1;
+      }
+	  else{
+		  console.log("sem gold");
+	  }
+    });
+	this.upgradeButton.setVisible(false);
+  }
+
+  createProductionTimer() {
+    this.time.addEvent({
+      delay: 1000,
+      loop: true,
+      callback: () => {
+        gameState.gold += gameState.goldPerSecond;
+      }
+    });
+  }
+
+	formatGold(valor) {
+	  let index = 0;
+	  let numero = valor;
+
+	  while (numero >= 1000 && index < UNIDADES_CONTADOR.length - 1) {
+		numero /= 1000;
+		index++;
+	  }
+
+	  let casas;
+
+	  if (numero % 1 === 0) {
+		casas = 0;
+	  } else if (numero < 10) {
+		casas = 2;
+	  } else if (numero < 100) {
+		casas = 1;
+	  } else {
+		casas = 0;
+	  }
+
+	  return `${numero.toFixed(casas)}${UNIDADES_CONTADOR[index]}`;
+	}
+
+
+  update() {
+	if(this.goldText){
+    this.goldText.setText(
+      //`Ouro: ${Math.floor(gameState.gold)}\nProdução: ${gameState.goldPerSecond}/s`
+	  `${this.formatGold(gameState.gold)}`
+    );
+  }
+  }
+  
+  salvarProgresso() {
+	  const saveData = {
+		gold: gameState.gold,
+		fase: gameState.fase,
+		subfase: gameState.subfase,
+
+		player: {
+		  forca: this.player.forca,
+		  forcaManual: this.player.forcaManual,
+		  velocidade: this.player.velocidade,
+		  destreza: this.player.destreza,
+		  vitalidade: this.player.vitalidade,
+		  defesa: this.player.defesa
+		},
+
+		audio: {
+		  volumeMusica: this.volumeMusica,
+		  volumeSFX: this.volumeSFX
+		}
+	  };
+
+	  localStorage.setItem('saveGame', JSON.stringify(saveData));
+	  console.log('Progresso salvo:', saveData);
+	}
+	
+	carregarProgresso() {
+	  const data = localStorage.getItem('saveGame');
+
+	  if (!data) {
+		console.log('Nenhum save encontrado');
+		return;
+	  }
+
+	  const saveData = JSON.parse(data);
+
+	  gameState.gold = saveData.gold ?? gameState.gold;
+	  gameState.fase = saveData.fase ?? gameState.fase;
+	  gameState.subfase = saveData.subfase ?? gameState.subfase;
+
+	  if (saveData.audio) {
+		this.volumeMusica = saveData.audio.volumeMusica ?? this.volumeMusica;
+		this.volumeSFX = saveData.audio.volumeSFX ?? this.volumeSFX;
+	  }
+
+	  console.log('Progresso carregado:', saveData);
+	}
+
+}
+
+const config = {
+  type: Phaser.AUTO,
+  width: 540,   // base 9:16
+  height: 960,  // base 9:16
+  backgroundColor: '#1d1d1d',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: MainScene
+};
+
+
+new Phaser.Game(config);

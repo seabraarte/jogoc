@@ -1,0 +1,51 @@
+{
+  "dialogos": [
+    {
+	  "ascensao": 1,
+      "id": 1,
+      "char": "dialogo-medieval",
+      "texto": "Quem é você?/nEspera um pouco.../nQuem eu sou mesmo? Argh!! /nEssas criaturas continuam aparecendo!"
+    },
+    {
+		"ascensao": 1,
+      "id": 2,
+      "char": "dialogo-medieval",
+      "texto": "Já que está aqui, imagino que saiba lutar também!/nQue tal uma ajudinha? Aperte na espada para também atacar, tem mais deles vindo!",
+	  "callBack": "revelarEspadaManual"
+    },
+    {
+		"ascensao": 1,
+      "id": 3,
+      "char": "dialogo-medieval",
+      "texto": "Essas criaturas viram poeira com nosso ataque!/nE veja, elas deixam cair essa moeda, talvez possamos usar futuramente./nLá vem mais deles!",
+	  "callBack": "revelarMoedas"
+    },
+    {
+		"ascensao": 1,
+      "id": 4,
+      "char": "dialogo-medieval",
+	"texto": "Que tal nos entendermos um pouco?/nNo botão de engrenagem você pode configurar o jogo./nSim, para você isso é um jogo, para mim é só um sonho./nUm sonho fabuloso com muita pancaria!!",
+	  "callBack": "revelarBtOptions"
+    },
+    {
+		"ascensao": 1,
+      "id": 5,
+      "char": "dialogo-medieval",
+	"texto": "Vou te revelar meu único ponto fraco./nQuanto mais eles me atingirem, minha vida também cai./nNão deixe chegar a zerooorrhhg!!",
+	  "callBack": "revelarVida"
+    },
+    {
+		"ascensao": 1,
+      "id": 6,
+      "char": "dialogo-medieval",
+	"texto": "Estou começando a sentir minha força retornando./nVou te revelar o quanto de experiência estou conseguindo com cada luta./n",
+	  "callBack": "revelarXP"
+    },
+    {
+		"ascensao": 1,
+      "id": 7,
+      "char": "dialogo-medieval",
+	"texto": "Mais a frente poderemos descansar um pouco./nLembro de visto um baú para abrir depois que eliminar algumas criaturas."
+    }
+  ]
+}
